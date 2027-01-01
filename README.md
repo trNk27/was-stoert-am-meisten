@@ -1,4 +1,4 @@
-# Was stört am meisten beim Schiffen?
+# Was stört am meisten beim Ludln?
 
 **Spielen: https://trnk27.github.io/was-stoert-am-meisten/**
 
@@ -7,7 +7,7 @@ Ein kleines 3D-Spiel über ein großes Problem. Rüber über die Straße, Platze
 | | Tastatur | Handy |
 |---|---|---|
 | Hüpfen | Pfeiltasten / WASD | Tippen, Wischen |
-| Schiffen | Leertaste halten | Halten |
+| Ludln | Leertaste halten | Halten |
 | Ton | M | Lautsprecher |
 
 Beim Wirt neben dem Start kann man sich umziehen: einfach reingehen (oder die Tür antippen).
