@@ -152,6 +152,7 @@ export class Sound {
       case 'moo': this.voice(140, 105, 1.1, [[280, 1], [620, 0.6]], 0.7); break;
       case 'bell': this.tone(1318, 0.2, { type: 'sine', vol: 0.07 }); break;
       case 'train': for (const f of [311, 370, 466]) this.tone(f, 0.9, { type: 'sawtooth', vol: 0.07, attack: 0.05 }); break;
+      case 'outfit': this.hiss(0.22, 900, 0.3, 0, 3800); [0, 4, 7].forEach((n, i) => this.tone(hz([0, 2, 4, 5, 7, 9, 11, 12][a] + n), 0.16, { at: 0.06 + i * 0.05, vol: 0.12 })); break;
       case 'door': this.tone(240, 0.16, { to: 130, type: 'sawtooth', vol: 0.06 }); this.hiss(0.08, 700, 0.3, 0.16); break;
       case 'heli': for (let i = 0; i < 2; i++) this.hiss(0.05, 190, 0.35 * a, i * 0.075); break;
       case 'letter': this.hiss(0.16, 1500, 0.16, 0, 700, 5); this.tone(hz([0, 3, 5, 7, 12, 17][a] - 7), 0.2, { type: 'square', vol: 0.1, at: 0.1 }); break;

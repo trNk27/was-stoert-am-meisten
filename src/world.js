@@ -1,7 +1,7 @@
 // Endless strip world. Row r sits at z = -r. Columns -4..4 are playable.
 import { Group, Mesh } from '../vendor/three.min.js';
 import { voxGeo, voxMaterial, voxMesh } from './vox.js';
-import { VEHICLES, PROPS, tree, fir, cowHead, beer, outhouse, pub, groundDetail } from './models.js';
+import { VEHICLES, PROPS, tree, fir, cowHead, beer, outhouse, pub, pubDoor, groundDetail } from './models.js';
 import { rand, randInt, pick, pickW, chance, clamp, lerp, damp } from './util.js';
 
 export const EDGE = 4;
@@ -121,12 +121,16 @@ export class World {
 
     if (spec.start) {
       if (r === -2) for (let x = -EDGE; x <= EDGE; x++) this.put(row, x, x === 0 ? 'fir' : pick(['fir', 'bush', 'tree']));
-      if (r === 2) {
-        const m = voxMesh(pub());
-        m.position.set(-6.2, y, -r + 0.2);
-        row.group.add(m);
-        row.pub = m;
+      if (r === 1) { // the pub; its door is the tile at column -4
+        const mesh = voxMesh(pub()), door = voxMesh(pubDoor);
+        door.position.set(0.62, 0, 0.98);
+        mesh.add(door);
+        mesh.position.set(-4.95, y, -1.8);
+        row.group.add(mesh);
+        row.tiles.set(-EDGE, { kind: 'pub', x: -EDGE, r, mesh, door, open: 0 });
       }
+      if (r === 2 || r === 3) row.tiles.set(-EDGE, { kind: 'wall', solid: true, x: -EDGE, r, mesh: new Group(), wet: 0, wob: 0, size: 1, grow: 1, occ: true });
+      if (r === 2) row.occ.push({ x: -4.95, z: -1.8, hx: 1.78, hz: 0.93 });
       if (r === 2) this.put(row, 1, 'tree');
       if (r === 3) { this.put(row, -3, 'hay'); this.put(row, 3, 'bush'); }
       if (r === 1) this.put(row, -3, 'gnome');
@@ -219,7 +223,7 @@ export class World {
     for (let r = row.r - reach; r <= row.r + reach; r++) {
       const o = this.rows.get(r);
       if (!o) continue;
-      for (const k of o.occ) if (k.x > x0 && k.x < x1) out.push(k);
+      for (const k of o.occ) if (k.x + k.hx > x0 && k.x - k.hx < x1) out.push(k);
       for (const c of o.cars) if (c !== car && c.x + c.len / 2 > x0 && c.x - c.len / 2 < x1) out.push({ x: c.x, z: -r, hx: c.len / 2 - 0.05, hz: c.hz - 0.06 });
     }
     return out;
@@ -263,7 +267,7 @@ export class World {
       k.mesh.position.y = 0.2 + Math.sin(t * 3 + k.t) * 0.06;
       return;
     }
-    if (k.kind === 'house') {
+    if (k.kind === 'house' || k.kind === 'pub') {
       k.door.rotation.y = lerp(k.door.rotation.y, -k.open * 1.9, damp(14, dt));
       k.mesh.rotation.z = k.rock ? Math.sin(t * 24) * 0.035 : 0;
       k.rock = false;

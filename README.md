@@ -10,6 +10,8 @@ Ein kleines 3D-Spiel über ein großes Problem. Rüber über die Straße, Platze
 | Schiffen | Leertaste halten | Halten |
 | Ton | M | Lautsprecher |
 
+Beim Wirt neben dem Start kann man sich umziehen: einfach reingehen (oder die Tür antippen).
+
 ## Technik
 
 Statische Seite ohne Build-Schritt: `index.html` auf einen Webserver legen, fertig (lokal z. B. `python3 -m http.server`).
@@ -17,6 +19,7 @@ Statische Seite ohne Build-Schritt: `index.html` auf einen Webserver legen, fert
 - `src/lights.js`: Scheinwerfer als 2D-Sichtbarkeitspolygone mit echten Schatten. Dieselbe Geometrie entscheidet, ob man gesehen wird: Was dunkel aussieht, ist sicher.
 - `src/world.js`: endlose, immer passierbare Welt mit Verkehr, Zügen und Jahreszeiten
 - `src/models.js`: alle Modelle, als Listen farbiger Quader
+- `src/outfits.js`: die Garderobe samt Stüberl
 - `src/audio.js`: alle Klänge, live synthetisiert
 - `src/main.js`: Spielregeln, Steuerung, Kamera
 

@@ -69,6 +69,22 @@ body:not(.title) #question { opacity: 0; translate: -50% -60%; }
 #hint .key { background: var(--cream); color: var(--night); margin-right: 4px; padding: 1px 26px 3px; border-radius: 9px; text-shadow: none; box-shadow: 0 4px 0 #b9ac86; display: inline-block; }
 @media (pointer: coarse) { #hint .key { display: none; } }
 
+/* the wardrobe */
+#fade { position: fixed; inset: 0; background: #1a0f08; opacity: 0; pointer-events: none; transition: opacity .25s; }
+.fade #fade { opacity: 1; }
+#wardrobe { display: none; }
+.pub #wardrobe { display: block; }
+.pub #tank-wrap, .pub #score, .pub #world-ui { visibility: hidden; }
+#outfit { position: fixed; top: max(6vh, var(--pad)); left: 0; right: 0; text-align: center; pointer-events: none; font-size: clamp(46px, min(13vw, 11vh), 96px); line-height: 1; text-shadow: 0 .055em 0 #2a1608; }
+#outfit b { display: inline-block; font-weight: 400; animation: pop .32s cubic-bezier(.2, 1.6, .4, 1); }
+#wardrobe button { position: fixed; width: 72px; height: 72px; padding: 18px; border-radius: 50%; background: var(--cream); color: #3a2110; box-shadow: 0 6px 0 #b9966a; transition: translate .1s, box-shadow .1s; }
+#wardrobe button:active { translate: 0 6px; box-shadow: 0 0 0 #b9966a; }
+#wardrobe button:focus-visible { border-radius: 50%; }
+#prev { left: max(14px, calc(50vw - 300px)); top: 56vh; }
+#next { right: max(14px, calc(50vw - 300px)); top: 56vh; }
+#wardrobe #ok { left: calc(50% - 44px); bottom: max(28px, env(safe-area-inset-bottom)); width: 88px; height: 88px; padding: 20px; background: var(--gold); box-shadow: 0 7px 0 #b97d00; }
+#wardrobe #ok:active { box-shadow: 0 0 0 #b97d00; }
+
 /* the answer */
 #over { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: flex-start; gap: 1.6vh; overflow: hidden; padding-top: 38vh; background: linear-gradient(rgba(10, 16, 44, 0) 20%, rgba(10, 16, 44, .8) 75%); cursor: pointer; }
 .over #over { display: flex; }

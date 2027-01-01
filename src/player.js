@@ -1,6 +1,7 @@
 import { Group } from '../vendor/three.min.js';
-import { voxMesh } from './vox.js';
+import { voxMesh, voxGeo } from './vox.js';
 import { person } from './models.js';
+import { OUTFITS } from './outfits.js';
 import { damp, lerp, angleTo, clamp } from './util.js';
 
 /** The man with the problem. Purely visual: poses are driven by `state`. */
@@ -11,26 +12,39 @@ export class Player {
     this.bones = voxMesh(person.bones, false);
     this.bones.position.y = 0.32;
     this.bones.visible = false;
-    const lift = (b) => b.map((k) => [...k.slice(0, 7), Math.max(k[7] ?? 0, 0.28)]); // he is the star, he may glow a little
-    const part = (b, x, y, z = 0) => { const k = voxMesh(lift(b)); k.position.set(x, y, z); this.skin.add(k); return k; };
-    this.legL = part(person.leg, -0.11, 0.31);
-    this.legR = part(person.leg, 0.11, 0.31);
+    const o = OUTFITS[0];
+    const part = (to, b, x, y) => { const k = voxMesh(b); k.position.set(x, y, 0); to.add(k); return k; };
+    this.legL = part(this.skin, o.leg, -0.11, 0.31);
+    this.legR = part(this.skin, o.leg, 0.11, 0.31);
     this.torso = new Group();
     this.torso.position.y = 0.29;
     this.skin.add(this.torso);
-    const up = (b, x, y) => { const k = voxMesh(lift(b)); k.position.set(x, y, 0); this.torso.add(k); return k; };
-    up(person.body, 0, 0);
-    this.head = up(person.head, 0, 0.39);
-    this.armL = up(person.arm, -0.28, 0.36);
-    this.armR = up(person.arm, 0.28, 0.36);
+    this.body = part(this.torso, o.body, 0, 0);
+    this.head = part(this.torso, o.head, 0, 0.39);
+    this.armL = part(this.torso, o.arm, -0.28, 0.36);
+    this.armR = part(this.torso, o.arm, 0.28, 0.36);
+    this.dress(o);
     r.add(this.skin, this.bones);
     scene.add(r);
     this.reset();
   }
 
+  dress(outfit) {
+    this.outfit = outfit;
+    const wear = (boxes, ...meshes) => {
+      // he is the star, so he may glow a little
+      const geo = voxGeo([[boxes.map((k) => [...k.slice(0, 7), Math.max(k[7] ?? 0, 0.28)])]]);
+      for (const m of meshes) { m.geometry.dispose(); m.geometry = geo; }
+    };
+    wear(outfit.leg, this.legL, this.legR);
+    wear(outfit.body, this.body);
+    wear(outfit.head, this.head);
+    wear(outfit.arm, this.armL, this.armR);
+  }
+
   reset() {
     this.rot = Math.PI; this.yaw = Math.PI; // face the camera on the title screen
-    this.hop = 1; this.sq = 0; this.flat = 0; this.zap = 0; this.t = 0;
+    this.hop = 1; this.spin = 0; this.sq = 0; this.flat = 0; this.zap = 0; this.t = 0;
     this.root.visible = true;
   }
 
@@ -41,7 +55,8 @@ export class Player {
     this.yaw += angleTo(this.yaw, this.rot) * damp(20, dt);
     const jump = Math.sin(clamp(this.hop) * Math.PI);
     this.root.position.set(s.x, s.y + jump * 0.42, s.z);
-    this.root.rotation.y = this.yaw;
+    this.spin = lerp(this.spin, 0, damp(6, dt));
+    this.root.rotation.y = this.yaw + this.spin;
     this.sq = lerp(this.sq, 0, damp(9, dt));
     const sq = this.sq * Math.cos(t * 26);
     if (this.flat) this.root.scale.set(1.5, 0.07, 1.5);

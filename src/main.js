@@ -5,6 +5,7 @@ import { Player } from './player.js';
 import { Fx } from './fx.js';
 import { Sound } from './audio.js';
 import { voxMesh } from './vox.js';
+import { OUTFITS, parlour, shirtSign } from './outfits.js';
 import { heli as heliModel, note, bang } from './models.js';
 import { clamp, lerp, damp, rand, pick, liters } from './util.js';
 
@@ -29,7 +30,8 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 const scene = new Scene();
 const sky = new Color('#16224f');
-scene.add(new HemisphereLight('#a3b2ff', '#5a5f92', 1.05));
+const ambient = new HemisphereLight('#a3b2ff', '#5a5f92', 1.05);
+scene.add(ambient);
 const moon = new DirectionalLight('#cdd4ff', 1.0);
 moon.castShadow = true;
 moon.shadow.mapSize.set(2048, 2048);
@@ -53,9 +55,21 @@ chopper.add(voxMesh(heliModel.body), rotor);
 chopper.visible = false;
 scene.add(alertMark, chopper, ...notes);
 
+// the pub's back room, parked far away from the road
+const ROOM = { x: 0, y: 0.38, z: 70 };
+const room = voxMesh(parlour()), sign = voxMesh(shirtSign, false);
+room.position.set(ROOM.x, 0, ROOM.z);
+room.visible = false;
+sign.scale.setScalar(1.05);
+scene.add(room, sign);
+
 // ---------- state ----------
 const G = { state: 'title', t: 0, best: 0, zoom: 0.6, fov: 1 };
 try { G.best = +localStorage.getItem('stoert.best') || 0; } catch { /* private mode */ }
+const START = -2; // one stagger from the pub door
+let worn = 0;
+try { worn = Math.max(0, OUTFITS.findIndex((o) => o.id === localStorage.getItem('stoert.outfit'))); } catch { /* private mode */ }
+man.dress(OUTFITS[worn]);
 const cam = new Vector3(), v3 = new Vector3();
 
 function reset() {
@@ -63,11 +77,11 @@ function reset() {
   fx.clear();
   man.reset();
   Object.assign(G, {
-    state: 'title', x: 0, r: 0, px: 0, pz: 0, py: 0.1, fromX: 0, fromR: 0, fromY: 0.1, hopT: 1, queue: null, hops: 0, max: 0, face: 'up',
+    state: 'title', x: START, r: 0, px: START, pz: 0, py: 0.1, fromX: START, fromR: 0, fromY: 0.1, hopT: 1, queue: null, hops: 0, max: 0, face: 'up',
     tank: 0.55, full: 0, score: 0, shown: -1, hold: false, spent: false, pee: 0, run: 0, startTank: 0, mult: 1, expo: 0, lit: false, stun: 0,
-    still: 0, heli: null, emit: 0, flowerT: 0, noteT: 0, noteN: 0, cause: null, dieT: 0, shake: 0, house: null, peeing: false,
+    still: 0, heli: null, emit: 0, flowerT: 0, noteT: 0, noteN: 0, cause: null, dieT: 0, shake: 0, house: null, peeing: false, pub: null, route: [],
   });
-  cam.set(0, 0, 0);
+  cam.set(START, 0, 0);
   chopper.visible = false;
   notes.forEach((n) => (n.visible = false));
   document.body.className = `title${sound.muted ? ' muted' : ''}`;
@@ -75,7 +89,9 @@ function reset() {
 }
 
 // ---------- actions ----------
-function move(dir) {
+function move(dir, auto) {
+  if (G.state === 'pub') { if (dir === 'left') wear(-1); else if (dir === 'right') wear(1); else leavePub(); return; }
+  if (!auto) G.route.length = 0;
   if (G.state === 'title') { G.state = 'play'; body.remove('title'); }
   if (G.state !== 'play' || G.stun > 0) return;
   if (G.hopT < 1) { G.queue = dir; return; }
@@ -94,7 +110,7 @@ function move(dir) {
   G.x = x; G.r = r; G.hopT = 0;
   if (++G.hops === 3) body.add('moved');
   if (r > G.max) { G.max = r; G.still = 0; }
-  if (tile?.kind === 'house') { tile.open = 1; sound.play('door'); }
+  if (tile?.kind === 'house' || tile?.kind === 'pub') { tile.open = 1; sound.play('door'); }
   sound.play('hop');
   world.ensure(r + 26);
   world.trim(r - 9);
@@ -113,7 +129,86 @@ function landed() {
     fx.burst(G.x, 0.6, -G.r, 18, ['#fffbe8', '#ffb21a', '#fff'], { speed: 2 });
   }
   if (tile?.kind === 'house') { tile.open = 0; G.house = tile; man.root.visible = false; sound.play('door'); }
+  if (tile?.kind === 'pub') return enterPub(tile);
+  if (G.route.length && !G.queue) return move(G.route.shift(), true);
   if (G.queue) { const q = G.queue; G.queue = null; move(q); }
+}
+
+// ---------- the pub ----------
+function enterPub(tile) {
+  Object.assign(G, { state: 'pub', pub: { tile, phase: 'in', t: 0 }, queue: null, hold: false });
+  G.route.length = 0;
+  man.root.visible = false;
+  tile.open = 0;
+  body.add('fade');
+}
+
+function leavePub() {
+  if (G.pub?.phase !== 'room') return;
+  G.pub.phase = 'out'; G.pub.t = 0;
+  sound.play('door');
+  body.add('fade');
+}
+
+function wear(step) {
+  if (G.pub?.phase !== 'room') return;
+  worn = (worn + step + OUTFITS.length) % OUTFITS.length;
+  const o = OUTFITS[worn];
+  man.dress(o);
+  man.spin = -step * Math.PI * 2;
+  man.sq = 0.9;
+  try { localStorage.setItem('stoert.outfit', o.id); } catch { /* private mode */ }
+  sound.play('outfit', worn);
+  fx.burst(ROOM.x, ROOM.y + 0.5, ROOM.z, 30, [...o.colors, '#fff'], { speed: 2.3, floor: 0.03 });
+  label();
+}
+
+function label() {
+  const el = $('#outfit');
+  el.innerHTML = `<b>${OUTFITS[worn].name}</b>`;
+}
+
+/** Inside or outside: swaps light, camera and the man himself. */
+function indoors(on) {
+  room.visible = on;
+  ambient.color.set(on ? '#ffe2b8' : '#a3b2ff');
+  ambient.groundColor.set(on ? '#8a5a3a' : '#5a5f92');
+  moon.color.set(on ? '#ffdca8' : '#cdd4ff');
+  body.toggle('pub', on);
+  man.root.visible = true;
+  man.rot = man.yaw = Math.PI;
+}
+
+function pubStep(dt) {
+  const p = G.pub;
+  p.t += dt;
+  if (p.phase === 'in' && p.t > 0.3) { p.phase = 'room'; indoors(true); label(); body.remove('fade'); man.sq = 0.6; }
+  if (p.phase === 'out' && p.t > 0.3) {
+    indoors(false);
+    const x = -EDGE;
+    Object.assign(G, { state: 'play', pub: null, x, r: 0, px: x, pz: 0, py: world.row(0).y, fromX: x, fromR: 0, hopT: 1, face: 'down', still: 0, hold: false, spent: false });
+    cam.set(x * 0.55, 0, 0);
+    p.tile.open = 1;
+    setTimeout(() => (p.tile.open = 0), 450);
+    body.remove('fade');
+  }
+}
+
+/** Tapping the pub walks him there. */
+function walkToPub() {
+  if (G.r > 2 || G.r < -1 || world.tile(-EDGE, 1)?.kind !== 'pub') return false;
+  const seen = new Set([`${G.x},${G.r}`]), todo = [[G.x, G.r, []]];
+  while (todo.length) {
+    const [x, r, way] = todo.shift();
+    if (x === -EDGE && r === 1) { G.route = way; if (G.hopT >= 1) move(G.route.shift(), true); return true; }
+    for (const d in DIRS) {
+      const nx = x + DIRS[d][0], nr = r + DIRS[d][1], k = `${nx},${nr}`;
+      if (seen.has(k) || Math.abs(nx) > EDGE || nr < -1 || nr > 3 || world.tile(nx, nr)?.solid) continue;
+      seen.add(k);
+      todo.push([nx, nr, [...way, d]]);
+    }
+  }
+  return false;
 }
 
 function aim() {
@@ -183,7 +278,7 @@ function die(cause) {
   G.state = 'dying'; G.cause = cause; G.dieT = 0; G.queue = null;
   G.shake = calm ? 0 : cause === 'squash' ? 0.5 : 0.2;
   navigator.vibrate?.(cause === 'squash' ? 200 : [60, 50, 60]);
-  if (cause === 'squash') { man.flat = 1; sound.play('squash'); fx.burst(G.px, 0.2, G.pz, 26, ['#ffd21f', '#2f7d4f', '#f7f4ea', '#8a5a2b'], { speed: 3 }); }
+  if (cause === 'squash') { man.flat = 1; sound.play('squash'); fx.burst(G.px, 0.2, G.pz, 26, ['#ffd21f', ...man.outfit.colors], { speed: 3 }); }
   if (cause === 'caught') { sound.play('caught'); man.sq = 1; man.rot = Math.PI; }
   if (cause === 'burst') { sound.play('burst'); man.rot = Math.PI; }
 }
@@ -219,7 +314,7 @@ function restart() {
 
 // ---------- input ----------
 const KEYS = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
-const press = () => { sound.unlock(); G.hold = true; if (G.state === 'title') { G.state = 'play'; body.remove('title'); } };
+const press = () => { sound.unlock(); if (G.state === 'pub') return; G.hold = true; if (G.state === 'title') { G.state = 'play'; body.remove('title'); } };
 const release = () => { G.hold = false; G.spent = false; };
 addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -230,6 +325,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   sound.unlock();
   if (G.state === 'over') restart();
+  else if (G.state === 'pub' && !dir) { if (!document.activeElement?.closest('#wardrobe')) leavePub(); else document.activeElement.click(); }
   else if (dir) move(dir);
   else if (e.code === 'Space') press();
 });
@@ -256,10 +352,17 @@ canvas.addEventListener('pointermove', (e) => {
   touch.x = e.clientX; touch.y = e.clientY;
   if (!touch.swiped) { touch.swiped = true; move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up'); }
 });
+function tap(x, y) {
+  if (G.state === 'pub') return wear(x < innerWidth * 0.4 ? -1 : 1);
+  const [dx, dy] = project(-EDGE, 1, -0.7);
+  const size = innerHeight / 9;
+  if ((G.state === 'title' || G.state === 'play') && Math.abs(x - dx) < size * 0.6 && Math.abs(y - dy) < size && walkToPub()) return;
+  move('up');
+}
 const lift = (e) => {
   if (!touch || touch.id !== e.pointerId) return;
   clearTimeout(touch.timer);
-  if (touch.held) release(); else if (!touch.done && e.type === 'pointerup') move('up');
+  if (touch.held) release(); else if (!touch.done && e.type === 'pointerup') tap(e.clientX, e.clientY);
   touch = null;
 };
 canvas.addEventListener('pointerup', lift);
@@ -271,6 +374,9 @@ addEventListener('contextmenu', (e) => e.preventDefault());
 $('#over').addEventListener('click', restart);
 const toggleMute = () => { sound.unlock(); sound.setMuted(!sound.muted); body.toggle('muted', sound.muted); };
 $('#mute').addEventListener('click', toggleMute);
+$('#prev').addEventListener('click', () => wear(-1));
+$('#next').addEventListener('click', () => wear(1));
+$('#ok').addEventListener('click', leavePub);
 
 // ---------- pinned DOM ----------
 function project(x, y, z) {
@@ -381,6 +487,7 @@ function helicopter(dt) {
 
 function step(dt) {
   G.t += dt;
+  if (G.pub) { G.still = 0; pubStep(dt); }
   const live = G.state === 'play', t = G.t;
   const slowTo = G.state === 'dying' || G.state === 'over' ? (G.cause === 'caught' ? 0 : G.cause === 'squash' ? 0.35 : 1) : 1;
   world.slow = lerp(world.slow, slowTo, damp(7, dt));
@@ -441,7 +548,12 @@ function step(dt) {
 
   const mode = G.state === 'dying' || G.state === 'over' ? G.cause : G.peeing ? 'pee' : lid ? 'lit' : 'idle';
   man.hop = G.hopT;
-  man.update(dt, { x: G.px, y: G.py, z: G.pz, mode, urge: G.tank });
+  const inside = body.contains('pub');
+  if (inside) man.rot = Math.PI + Math.sin(t * 0.9) * 0.45;
+  man.update(dt, inside ? { ...ROOM, mode: 'idle', urge: 0 } : { x: G.px, y: G.py, z: G.pz, mode, urge: G.tank });
+  sign.visible = !inside && world.tile(-EDGE, 1)?.kind === 'pub';
+  sign.position.set(-EDGE, 1.85 + Math.sin(t * 2.6) * 0.08, -0.3);
+  sign.rotation.y = 0.2 + Math.sin(t * 1.7) * 0.5;
   const ex = G.cause === 'caught' ? 1 : G.expo;
   alertMark.visible = ex > 0.02 && G.state !== 'title';
   alertMark.position.set(G.px, G.py + 1.3 + Math.sin(t * 30) * 0.02, G.pz);
@@ -463,10 +575,25 @@ function resize() {
 }
 addEventListener('resize', resize);
 
+function drawRoom() {
+  const a = camera.aspect, tan = Math.tan((camera.fov * Math.PI) / 360);
+  const dist = Math.max(2.5 / a, 3.5) / 2 / tan, y = a < 1 ? 1.05 : 1.02;
+  camera.position.set(ROOM.x + dist * 0.06, y + dist * 0.16, ROOM.z + dist);
+  camera.lookAt(ROOM.x, y, ROOM.z);
+  moon.target.position.set(ROOM.x, 0, ROOM.z);
+  moon.position.set(ROOM.x - 5, 11, ROOM.z + 9);
+  lights.begin();
+  lights.add({ x: ROOM.x, z: ROOM.z, dir: 0, half: 4, range: 3.4, color: [0.5, 0.36, 0.17], top: true }, []);
+  lights.render(ROOM.x, ROOM.z);
+  renderer.setClearColor('#2a1a10', 1);
+  renderer.render(scene, camera);
+}
+
 function draw(dt, list) {
+  if (body.contains('pub')) return drawRoom();
   const close = G.state === 'title' ? 0.68 : G.state === 'dying' || G.state === 'over' ? 0.62 : G.peeing ? 0.93 - clamp(G.pee / 5) * 0.14 : 1;
   G.zoom = lerp(G.zoom, close, damp(G.state === 'dying' ? 6 : 3, dt));
-  const k = damp(5.5, dt), follow = G.state === 'dying' || G.state === 'over' ? 1 : 0.55;
+  const k = damp(5.5, dt), follow = G.state === 'dying' || G.state === 'over' || G.state === 'title' ? 1 : 0.55;
   cam.x = lerp(cam.x, G.px * follow, k);
   cam.z = lerp(cam.z, G.pz, k);
   // enough lanes on a wide screen, all columns on a phone
@@ -474,7 +601,7 @@ function draw(dt, list) {
   const dist = (Math.max(9.4 / a, 10.8) / 2 / tan) * G.zoom;
   const ahead = (G.state === 'title' ? 0.9 : G.state === 'dying' ? -0.4 : G.state === 'over' ? -2.5 - clamp(1 - a) * 2.5 : 1.7 + clamp(1 - a) * 3.2) * G.zoom;
   G.shake = Math.max(0, G.shake - dt * 1.1);
-  const sh = G.shake * 0.5, fx0 = cam.x - (G.state === 'title' && a > 1 ? 0.9 : 0) + rand(-sh, sh), fz0 = cam.z - ahead + rand(-sh, sh);
+  const sh = G.shake * 0.5, fx0 = cam.x + rand(-sh, sh), fz0 = cam.z - ahead + rand(-sh, sh);
   camera.position.set(fx0 + dist * 0.2, dist * 0.81, fz0 + dist * 0.55);
   camera.lookAt(fx0, 0.3, fz0);
   const sx = Math.round(cam.x * 4) / 4, sz = Math.round((cam.z - 4) * 4) / 4;
@@ -496,7 +623,7 @@ function draw(dt, list) {
   if (Math.abs(total - G.shown) > 0.01) { G.shown = total; $('#score b').textContent = liters(total); }
   drawTank(G.t);
   document.documentElement.style.setProperty('--bliss', (G.peeing ? clamp(G.pee / 5.5) * 0.55 : 0).toFixed(2));
-  if (G.hops < 4) {
+  if (G.hops < 4 && G.state !== 'pub') {
     const c = project(G.px, 0.3, G.pz), i = $('#arrows').children;
     [[0, 1.25], [1.15, 0], [0, -1.1], [-1.15, 0]].forEach(([x, r], n) => { const q = project(G.px + x, 0.3, G.pz - r); i[n].style.left = `${q[0] - c[0]}px`; i[n].style.top = `${q[1] - c[1]}px`; });
     $('#arrows').style.transform = `translate(${c[0]}px, ${c[1]}px)`;
@@ -516,5 +643,5 @@ function frame(now) {
 reset();
 resize();
 // handles for the automated play test
-window.__game = { G, renderer, restartNow: () => { reset(); G.state = 'play'; body.remove('title'); }, world, step, draw, move, press, release, restart, man, isLit };
+window.__game = { G, wear, leavePub, renderer, restartNow: () => { reset(); G.state = 'play'; body.remove('title'); }, world, step, draw, move, press, release, restart, man, isLit };
 requestAnimationFrame(frame);
