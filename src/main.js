@@ -79,7 +79,7 @@ function reset() {
   Object.assign(G, {
     state: 'title', x: START, r: 0, px: START, pz: 0, py: 0.1, fromX: START, fromR: 0, fromY: 0.1, hopT: 1, queue: null, hops: 0, max: 0, face: 'up',
     tank: 0.55, full: 0, score: 0, shown: -1, hold: false, spent: false, pee: 0, run: 0, startTank: 0, mult: 1, expo: 0, lit: false, stun: 0,
-    still: 0, heli: null, emit: 0, flowerT: 0, noteT: 0, noteN: 0, cause: null, dieT: 0, shake: 0, house: null, peeing: false, pub: null, route: [],
+    still: 0, heli: null, emit: 0, flowerT: 0, noteT: 0, noteN: 0, cause: null, dieT: 0, shake: 0, house: null, peeing: false, pub: null, route: [], tip: null,
   });
   cam.set(START, 0, 0);
   chopper.visible = false;
@@ -99,7 +99,7 @@ function move(dir, auto) {
   G.face = dir;
   man.rot = rot;
   endPee();
-  if (Math.abs(x) > EDGE || r < -1 || tile?.solid) {
+  if (Math.abs(x) > EDGE || r < -1 || tile?.solid || world.hit(x, r)?.v < 0.3) {
     sound.play('bump');
     man.sq = 0.5;
     if (tile) tile.wob = 0.7;
@@ -194,21 +194,58 @@ function pubStep(dt) {
   }
 }
 
-/** Tapping the pub walks him there. */
-function walkToPub() {
-  if (G.r > 2 || G.r < -1 || world.tile(-EDGE, 1)?.kind !== 'pub') return false;
+/** Shortest way from the man to a tile where goal(x, r) holds, as a list of directions. */
+function findWay(goal, rMin, rMax, solid = (x, r) => world.tile(x, r)?.solid) {
   const seen = new Set([`${G.x},${G.r}`]), todo = [[G.x, G.r, []]];
   while (todo.length) {
     const [x, r, way] = todo.shift();
-    if (x === -EDGE && r === 1) { G.route = way; if (G.hopT >= 1) move(G.route.shift(), true); return true; }
+    if (goal(x, r)) return way;
     for (const d in DIRS) {
       const nx = x + DIRS[d][0], nr = r + DIRS[d][1], k = `${nx},${nr}`;
-      if (seen.has(k) || Math.abs(nx) > EDGE || nr < -1 || nr > 3 || world.tile(nx, nr)?.solid) continue;
+      if (seen.has(k) || Math.abs(nx) > EDGE || nr < rMin || nr > rMax || solid(nx, nr)) continue;
       seen.add(k);
       todo.push([nx, nr, [...way, d]]);
     }
   }
-  return false;
+  return null;
+}
+
+/** Tapping the pub walks him there. */
+function walkToPub() {
+  if (G.r > 2 || G.r < -1 || world.tile(-EDGE, 1)?.kind !== 'pub') return false;
+  const way = findWay((x, r) => x === -EDGE && r === 1, -1, 3);
+  if (!way?.length) return false;
+  G.route = way;
+  if (G.hopT >= 1) move(G.route.shift(), true);
+  return true;
+}
+
+// ---------- cows ----------
+function tipCow() {
+  const { cow, dx, dr } = G.tip;
+  if (!world.row(cow.r)) { G.tip = null; return; }
+  cow.wob = 1.4; // swaying, waiting for a gap in the traffic
+  const fromX = cow.x, fromR = cow.r;
+  // never let a cow wall him in
+  const passable = (x, r) => !!findWay((a, b) => b === Math.max(r, G.r) + 3, Math.max(-1, G.r - 7), r + 4, (a, b) => (a === x && b === r) || (!(a === fromX && b === fromR) && world.tile(a, b)?.solid));
+  const where = world.tip(cow, dx, dr, G, passable);
+  if (!where) return;
+  G.tip = null;
+  cow.wet = 0; cow.wob = 0;
+  if (G.peeing) G.target = { d: G.face, tile: null };
+  const prize = (cow.done ? 0 : 0.2) + (where === 'grass' ? 0 : 0.3);
+  cow.done = true;
+  if (G.peeing) G.run += prize; else G.score += prize;
+  sound.play('moo');
+  floatText('Muh!', where !== 'grass');
+}
+
+function cowLanded(cow) {
+  cow.landed = false;
+  const y = world.row(cow.r).y;
+  sound.play('thud');
+  G.shake = Math.max(G.shake, calm ? 0 : 0.16);
+  fx.burst(cow.x, y + 0.1, -cow.r, 20, world.row(cow.r).type === 'grass' ? ['#7cc95f', '#56a746', '#fff'] : ['#c9cedb', '#8d93a6', '#fff'], { speed: 2.2 });
 }
 
 function aim() {
@@ -255,7 +292,6 @@ function bonus(tile) {
       puff(['#fff', '#cfe0fb', '#ffe15c'], 0.3);
       break;
     }
-    case 'cow': sound.play('moo'); puff(['#fff', '#6b3f23']); break;
     case 'radar': flash(); puff(['#fff', '#ffd21f', '#ff3b3b']); G.run += 0.3; break;
     default: tile.grow = 1.15; puff(['#ffe15c', '#fff', '#ff9ecb']);
   }
@@ -451,11 +487,11 @@ function pee(dt) {
   } else {
     stream(dt);
     const k = G.target.tile;
-    if (k && !k.done && G.pee > 0.25) {
+    if (k && (!k.done || k.kind === 'cow') && G.pee > 0.25) {
       k.wet += dt;
       k.wob = Math.max(k.wob, 0.35);
       if (k.kind === 'snowman') k.grow = 1 - k.wet * 0.9;
-      if (k.kind === 'fence') { if (k.wet > 0.2) { k.wet = 0; zap(k); return; } } else if (k.wet >= 1) bonus(k);
+      if (k.kind === 'fence') { if (k.wet > 0.2) { k.wet = 0; zap(k); return; } } else if (k.kind === 'cow') { if (k.wet >= 0.8 && !G.tip) G.tip = { cow: k, dx: DIRS[G.face][0], dr: DIRS[G.face][1] }; } else if (k.wet >= 1) bonus(k);
     }
   }
   if (G.tank <= 0.0001) {
@@ -502,6 +538,9 @@ function step(dt) {
   }
   G.stun = Math.max(0, G.stun - dt);
 
+  if (G.tip && live) tipCow();
+  for (let r = G.r - 3; r <= G.r + 3; r++) for (const k of world.row(r)?.tiles.values() ?? []) if (k.landed) cowLanded(k);
+
   // what can see him?
   const list = world.lights(t, G.px, G.r - 7, G.r + 19, 15);
   let lit = false, heliLit = false;
@@ -511,7 +550,7 @@ function step(dt) {
   G.lit = lit || heliLit;
 
   if (live) {
-    if (world.hit(G.px, Math.round(-G.pz))) die('squash');
+    if (world.hit(G.px, Math.round(-G.pz))?.v >= 0.3) die('squash');
     else if (G.hopT >= 1 && G.stun <= 0) {
       if (G.hold && !G.spent && !G.peeing && G.tank > 0.02) startPee();
       else if (!G.hold && G.peeing) endPee();

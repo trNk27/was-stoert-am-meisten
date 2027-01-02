@@ -12,6 +12,8 @@ Ein kleines 3D-Spiel über ein großes Problem. Rüber über die Straße, Platze
 
 Beim Wirt neben dem Start kann man sich umziehen: einfach reingehen (oder die Tür antippen).
 
+Kühe fallen um, wenn man lang genug draufhält, und rollen beim nächsten Mal weiter. Liegt eine auf der Straße, ist Stau.
+
 ## Technik
 
 Statische Seite ohne Build-Schritt: `index.html` auf einen Webserver legen, fertig (lokal z. B. `python3 -m http.server`).

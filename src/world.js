@@ -132,7 +132,7 @@ export class World {
       if (r === 2 || r === 3) row.tiles.set(-EDGE, { kind: 'wall', solid: true, x: -EDGE, r, mesh: new Group(), wet: 0, wob: 0, size: 1, grow: 1, occ: true });
       if (r === 2) row.occ.push({ x: -4.95, z: -1.8, hx: 1.78, hz: 0.93 });
       if (r === 2) this.put(row, 1, 'tree');
-      if (r === 3) { this.put(row, -3, 'hay'); this.put(row, 3, 'bush'); }
+      if (r === 3) { this.put(row, -3, 'hay'); this.put(row, 3, 'bush'); this.put(row, 0, 'cow'); } // the first cow stands right at the kerb, asking for it
       if (r === 1) this.put(row, -3, 'gnome');
       if (r === 0) this.put(row, 3, 'hay');
       return;
@@ -147,8 +147,8 @@ export class World {
       const s = randInt(-EDGE, EDGE - 2);
       for (let x = s; x < s + randInt(2, 3); x++) if (!open(x)) this.put(row, x, 'fence');
     }
-    const w = season === 2 ? { fir: 4, snowman: 2.2, hay: 1, rock: 1, gnome: 0.4 } : season === 1 ? { tree: 4, hay: 3, bush: 2, cow: 1, rock: 1, gnome: 0.5 } : { tree: 3, bush: 2.5, hay: 2, cow: 1.3, rock: 0.8, gnome: 0.7, fir: 1 };
-    if (byRoad) w.radar = 0.8;
+    const w = season === 2 ? { fir: 4, snowman: 2.2, cow: 1, hay: 1, rock: 1, gnome: 0.4 } : season === 1 ? { tree: 4, hay: 3, bush: 2, cow: 2, rock: 1, gnome: 0.5 } : { tree: 3, bush: 2.5, hay: 2, cow: 2.2, rock: 0.8, gnome: 0.7, fir: 1 };
+    if (byRoad) { w.radar = 0.8; w.cow *= 1.5; }
     const density = lerp(0.3, 0.24, clamp(r / 150));
     for (let x = -EDGE; x <= EDGE; x++) if (!open(x) && !row.tiles.has(x) && chance(density)) this.put(row, x, pickW(w));
     // drinks: more in the tank means more to lose
@@ -191,7 +191,7 @@ export class World {
   vehicle(kind, dir) {
     const v = VEHICLES[kind](), mesh = voxMesh(v.boxes);
     mesh.rotation.y = dir > 0 ? 0 : Math.PI;
-    return { kind, mesh, dir, len: v.len, hz: v.hz ?? 0.44, spec: v, x: 0, honk: 0, bob: rand(6) };
+    return { kind, mesh, dir, v: null, hop: 0, len: v.len, hz: v.hz ?? 0.44, spec: v, x: 0, honk: 0, bob: rand(6) };
   }
 
   traffic(row, spec) {
@@ -251,14 +251,67 @@ export class World {
     for (const row of this.rows.values()) {
       if (row.type === 'rail') this.train(row, dt, t, player, on);
       else for (const c of row.cars) {
-        c.x += c.dir * row.speed * this.slow * dt;
+        this.drive(c, row, row.speed, dt);
+        c.x += c.dir * c.v * this.slow * dt;
         if (c.x > WRAP) c.x -= WRAP * 2; else if (c.x < -WRAP) c.x += WRAP * 2;
         c.mesh.position.x = c.x;
-        c.mesh.position.y = Math.abs(Math.sin(t * 9 + c.bob)) * 0.025 * this.slow;
+        c.hop = Math.max(0, c.hop - dt * 4);
+        c.mesh.position.y = Math.abs(Math.sin(t * 9 + c.bob)) * 0.025 * this.slow + Math.sin(c.hop * Math.PI) * 0.13;
         c.mesh.rotation.z = (1 - this.slow) * this.slow * -0.18 * c.dir * 1.6; // nose dives while braking
+      }
+      if (row.jam && row.type === 'road' && !(row.honk > t)) {
+        row.honk = t + rand(0.7, 2.2);
+        const angry = row.cars.filter((c) => c.v < 0.2 && Math.abs(c.x) < 9);
+        if (angry.length && Math.abs(row.r - player.r) < 7) { pick(angry).hop = 1; on('honk'); }
       }
       for (const k of row.tiles.values()) this.animate(k, dt, t, player);
     }
+  }
+
+  /** Sets c.v. Once a cow has been in a lane, drivers watch what is ahead of them. */
+  drive(c, row, speed, dt) {
+    if (c.v === null || !row.jam) { c.v = speed; return; }
+    const ring = row.type === 'rail' ? 1e6 : WRAP * 2; // cars loop around, trains don't
+    const ahead = (x) => (((x - c.x) * c.dir) % ring + ring) % ring;
+    let gap = Infinity;
+    for (const k of row.tiles.values()) if (k.kind === 'cow') gap = Math.min(gap, ahead(k.x) - c.len / 2 - 0.66);
+    for (const o of row.cars) if (o !== c) gap = Math.min(gap, ahead(o.x) - (c.len + o.len) / 2 - 0.35);
+    c.v = Math.min(speed, c.v + speed * 1.2 * dt, Math.max(0, gap) * 3.2);
+    if (c.v < 0.03) c.v = 0;
+  }
+
+  /**
+   * Knock a cow over, away from whoever did it. A cow that is already down
+   * rolls on. Returns false while traffic is in the way, otherwise the row type
+   * it came to rest on. canLand decides about landing spots on grass.
+   */
+  tip(cow, dx, dr, player, canLand) {
+    const old = this.rows.get(cow.r);
+    let x = cow.x + dx, r = cow.r + dr, row = this.rows.get(r);
+    if (!row || Math.abs(x) > EDGE || (row.tiles.has(x) && row.tiles.get(x).kind !== 'beer') || (row.type === 'grass' && !canLand(x, r))) { x = cow.x; r = cow.r; row = old; }
+    if (player.x === x && player.r === r) return false;
+    if (row.cars.some((c) => Math.abs(c.x - x) < c.len / 2 + 0.8)) return false;
+
+    old.tiles.delete(cow.x);
+    old.occ.splice(old.occ.indexOf(cow.occ), 1);
+    cow.x = x; cow.r = r;
+    const flat = row.tiles.get(x); // cow beats beer
+    if (flat) row.group.remove(flat.mesh);
+    row.tiles.set(x, cow);
+    row.group.add(cow.mesh);
+    row.occ.push(Object.assign(cow.occ, { x, z: -r, hx: dx ? 0.4 : 0.47, hz: dx ? 0.47 : 0.4 }));
+    if (row.type !== 'grass') row.jam = true;
+
+    // lie down with the back in the direction of travel, legs towards the culprit
+    const m = cow.mesh, yaw = dx ? (dx < 0 ? 1 : -1) * Math.PI / 2 : Math.cos(m.rotation.y) < 0 ? Math.PI : 0;
+    const side = dx ? -1 : (dr > 0 ? -1 : 1) * Math.cos(yaw);
+    m.rotation.order = 'YXZ';
+    cow.fall = {
+      t: 0, from: [m.position.x, m.position.y, m.position.z, m.rotation.y, m.rotation.x],
+      to: [x - dx * 0.36, row.y + 0.26, -r + dr * 0.36, yaw, side * (cow.down ? 2.5 : 0.5) * Math.PI], rest: side * Math.PI / 2, roll: !!cow.down,
+    };
+    cow.down = true;
+    return row.type;
   }
 
   animate(k, dt, t, player) {
@@ -278,6 +331,21 @@ export class World {
     k.size = lerp(k.size, k.grow, damp(7, dt));
     const w = Math.sin(t * 28) * 0.07 * k.wob;
     k.mesh.rotation.z = w;
+    if (k.down) {
+      const f = k.fall;
+      if (f) {
+        f.t = Math.min(1, f.t + dt / (f.roll ? 0.6 : 0.5));
+        const e = f.roll ? f.t * f.t * (3 - 2 * f.t) : f.t ** 2.4, v = f.from.map((a, i) => lerp(a, f.to[i], e));
+        k.mesh.position.set(v[0], v[1] + Math.sin(f.t * Math.PI) * 0.35, v[2]);
+        k.mesh.rotation.y = v[3];
+        k.mesh.rotation.x = v[4];
+        if (f.t === 1) { k.fall = null; k.mesh.rotation.x = f.rest; k.size = 0.8; k.landed = true; }
+      }
+      k.mesh.scale.setScalar(k.size);
+      k.head.rotation.set(0, 0, -0.15 + Math.sin(t * 3 + k.x) * 0.14);
+      k.head.position.set(0.52, 0.56, 0);
+      return;
+    }
     if (k.kind === 'snowman') k.mesh.scale.set(1 + (1 - k.size) * 0.5, k.size, 1 + (1 - k.size) * 0.5);
     else k.mesh.scale.setScalar(k.size * (1 + w * 0.5));
     if (k.head) {
@@ -293,7 +361,7 @@ export class World {
   train(row, dt, t, player, on) {
     const c = row.rail;
     row.timer -= dt * this.slow;
-    const warn = row.timer < 1.9 || c.mesh.visible;
+    const warn = (row.timer < 1.9 || c.mesh.visible) && !(c.mesh.visible && c.v === 0);
     row.lamps.forEach((l, i) => (l.visible = warn && Math.sin(t * 14) > 0 === !!i));
     if (warn && Math.abs(row.r - player.r) < 9 && !(row.bell > t)) { row.bell = t + 0.28; on('bell'); }
     if (row.timer <= 0 && !c.mesh.visible) {
@@ -302,9 +370,10 @@ export class World {
       if (Math.abs(row.r - player.r) < 9) on('train');
     }
     if (c.mesh.visible) {
-      c.x += row.dir * 27 * this.slow * dt;
+      this.drive(c, row, 27, dt);
+      c.x += row.dir * c.v * this.slow * dt;
       c.mesh.position.x = c.x;
-      if (c.x * row.dir > 44) { c.mesh.visible = false; c.x = 999; row.timer = rand(5, 10); }
+      if (c.x * row.dir > 44) { c.mesh.visible = false; c.x = 999; c.v = null; row.timer = rand(5, 10); }
     }
   }
 

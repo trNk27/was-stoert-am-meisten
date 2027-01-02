@@ -149,6 +149,7 @@ export class Sound {
       case 'squash': this.hiss(0.22, 500, 0.9, 0, 120); this.tone(900, 0.28, { to: 110, type: 'square', vol: 0.2 }); for (const f of [392, 494]) this.tone(f, 0.5, { type: 'sawtooth', vol: 0.1, at: 0.25 }); break;
       case 'burst': this.hiss(1.1, 900, 0.6, 0, 2600); this.voice(200, 330, 0.9, [[600, 1], [1000, 0.8], [2500, 0.3]], 0.8); break;
       case 'zap': for (let i = 0; i < 9; i++) this.tone(rand(70, 1400), 0.06, { type: 'sawtooth', vol: 0.16, at: i * 0.055 }); break;
+      case 'thud': this.tone(120, 0.22, { to: 38, type: 'sine', vol: 0.5 }); this.hiss(0.16, 320, 0.5, 0, 120); break;
       case 'moo': this.voice(140, 105, 1.1, [[280, 1], [620, 0.6]], 0.7); break;
       case 'bell': this.tone(1318, 0.2, { type: 'sine', vol: 0.07 }); break;
       case 'train': for (const f of [311, 370, 466]) this.tone(f, 0.9, { type: 'sawtooth', vol: 0.07, attack: 0.05 }); break;
